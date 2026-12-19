@@ -25,6 +25,10 @@ from ultralytics import YOLO
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG = json.loads((BASE_DIR / "models.json").read_text(encoding="utf-8"))
+SINGLE_MODEL = os.environ.get("BACKEND_SINGLE_MODEL") == "1"
+if SINGLE_MODEL:
+    default_key = CONFIG["default_model"]
+    CONFIG["models"] = {default_key: CONFIG["models"][default_key]}
 VI_PATH = BASE_DIR / "class_names_vi.json"
 VI_BACKUP_DIR = BASE_DIR / "class_names_vi_backups"
 VI_BACKUP_KEEP = 10        # chỉ giữ 10 bản sao lưu gần nhất
@@ -48,18 +52,22 @@ def _sync() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    # Nạp tất cả model MỘT lần khi khởi động và chạy warm-up để thời gian đo không bị
-    # ảnh hưởng bởi lần chạy đầu (khởi tạo CUDA).
-    dummy = np.zeros((IMGSZ, IMGSZ, 3), dtype=np.uint8)
-    for _ in range(3):
-        CLAHE(image=dummy)
+    # Chế độ một model bỏ warm-up để giảm bộ nhớ đỉnh lúc khởi động.
+    if SINGLE_MODEL and DEVICE == "cpu":
+        torch.set_num_threads(1)
+        cv2.setNumThreads(1)
+    if not SINGLE_MODEL:
+        dummy = np.zeros((IMGSZ, IMGSZ, 3), dtype=np.uint8)
+        for _ in range(3):
+            CLAHE(image=dummy)
     for key, m in CONFIG["models"].items():
         path = BASE_DIR / m["weights"]
         if not path.exists():
             raise RuntimeError(f"Không tìm thấy weights: {path}")
         model = YOLO(str(path))
-        for _ in range(2):
-            model.predict(dummy, imgsz=IMGSZ, device=DEVICE, verbose=False)
+        if not SINGLE_MODEL:
+            for _ in range(2):
+                model.predict(dummy, imgsz=IMGSZ, device=DEVICE, verbose=False)
         MODELS[key] = model
     yield
     MODELS.clear()

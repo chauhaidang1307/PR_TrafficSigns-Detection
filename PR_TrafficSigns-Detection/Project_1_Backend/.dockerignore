@@ -1,0 +1,7 @@
+**/__pycache__/
+**/*.py[cod]
+.venv/
+.pytest_cache/
+.env
+.env.*
+class_names_vi_backups/
