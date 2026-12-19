@@ -1,3 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.10.0+cpu; sys_platform == "linux" and platform_machine == "x86_64"
+torchvision==0.25.0+cpu; sys_platform == "linux" and platform_machine == "x86_64"
+ultralytics==8.4.225
+albumentations==2.0.8
 streamlit>=1.40
 requests>=2.31
 opencv-python>=4.9

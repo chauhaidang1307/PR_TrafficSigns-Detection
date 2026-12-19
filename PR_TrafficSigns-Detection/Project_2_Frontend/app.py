@@ -1,13 +1,9 @@
-"""Giao diện Streamlit cho hệ thống nhận diện biển báo giao thông.
-
-Frontend chỉ giao tiếp với backend qua HTTP (FastAPI), KHÔNG nạp model trực tiếp.
-Chạy:  streamlit run app.py   (backend phải chạy trước ở BACKEND_URL)
-"""
+"""Giao diện Streamlit cho hệ thống nhận diện biển báo giao thông."""
 import os
 import subprocess
 import sys
 import tempfile
-import time
+from pathlib import Path
 
 import hashlib
 import json
@@ -15,13 +11,12 @@ import json
 import cv2
 import numpy as np
 import pandas as pd
-import requests
 import streamlit as st
 from tracker import Tracker
 from viz import draw, legend_md
 
-BACKEND_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:8000")
-TIMEOUT = 600
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Project_1_Backend"))
+import backend
 LIVE_PID_FILE = os.path.join(tempfile.gettempdir(), "traffic_sign_screen_live.pid")
 SAMPLES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "samples", "signs")
 
@@ -33,32 +28,12 @@ def pid_alive(pid):
 st.set_page_config(page_title="Nhận diện biển báo giao thông", layout="wide")
 
 
-# ---------------------------------------------------------------- HTTP helpers
-def api_get(path):
-    r = requests.get(f"{BACKEND_URL}{path}", timeout=10)
-    r.raise_for_status()
-    return r.json()
-
-
-def api_post(path, name, data, mime, params):
-    t0 = time.perf_counter()
-    r = requests.post(f"{BACKEND_URL}{path}", files={"file": (name, data, mime)},
-                      params=params, timeout=TIMEOUT)
-    rtt = (time.perf_counter() - t0) * 1000
-    if r.status_code != 200:
-        raise RuntimeError(f"HTTP {r.status_code}: {r.text}")
-    return r.json(), rtt
-
-
-
-def timing_row(t, rtt=None):
-    cols = st.columns(5)
+def timing_row(t):
+    cols = st.columns(4)
     cols[0].metric("CLAHE", f'{t["clahe_ms"]:.0f} ms')
     cols[1].metric("Model", f'{t["model_ms"]:.0f} ms')
     cols[2].metric("Tổng xử lý", f'{t["total_ms"]:.0f} ms')
     cols[3].metric("FPS", f'{t["fps"]:.1f}')
-    if rtt is not None:
-        cols[4].metric("Khứ hồi HTTP", f"{rtt:.0f} ms")
 
 
 def det_table(dets):
@@ -74,7 +49,7 @@ def det_table(dets):
 
 def write_annotated_video(src_path, frames, out_path, track=True):
     """Vẽ box lên TẤT CẢ frame của video (frame bị bỏ qua dùng kết quả của frame đã xử lý gần nhất)
-    và ghi ra WebM (VP8) để trình duyệt phát được. Chỉ vẽ lại kết quả từ API, không chạy model.
+    và ghi ra WebM (VP8) để trình duyệt phát được. Chỉ vẽ lại kết quả nhận diện, không chạy model.
     track=True: làm mượt box giữa các frame đã xử lý bằng tracker phía client."""
     tr = Tracker() if track else None
     by_idx = {f["frame_index"]: (tr.update(f["detections"]) if tr else f["detections"]) for f in frames}
@@ -83,29 +58,27 @@ def write_annotated_video(src_path, frames, out_path, track=True):
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     writer = cv2.VideoWriter(out_path, cv2.VideoWriter_fourcc(*"VP80"), fps, (w, h))
-    dets, idx = [], 0
-    while idx <= last_idx:
-        ok, img = cap.read()
-        if not ok:
-            break
-        dets = by_idx.get(idx, dets)
-        writer.write(cv2.cvtColor(draw(img, dets, vi_names=True), cv2.COLOR_RGB2BGR))
-        idx += 1
-    cap.release()
-    writer.release()
+    try:
+        if not cap.isOpened() or not writer.isOpened():
+            raise RuntimeError("Không mở được video hoặc bộ mã hóa WebM.")
+        dets, idx = [], 0
+        while idx <= last_idx:
+            ok, img = cap.read()
+            if not ok:
+                break
+            dets = by_idx.get(idx, dets)
+            writer.write(cv2.cvtColor(draw(img, dets, vi_names=True), cv2.COLOR_RGB2BGR))
+            idx += 1
+    finally:
+        cap.release()
+        writer.release()
 
 
 # ---------------------------------------------------------------- sidebar
 st.sidebar.title("Cấu hình")
-try:
-    health = api_get("/health")
-    info = api_get("/model-info")
-except Exception as e:  # backend chưa chạy
-    st.error(f"Không kết nối được backend tại {BACKEND_URL}.\n\n"
-             f"Hãy chạy backend trước: `uvicorn main:app --port 8000`\n\nChi tiết: {e}")
-    st.stop()
-
-st.sidebar.success(f'Backend: {health["status"]} · {health["gpu"] or health["device"]}')
+health = backend.health()
+info = backend.model_info()
+st.sidebar.caption(f'Thiết bị xử lý · {health["gpu"] or health["device"]}')
 keys = list(info["models"])
 model_key = st.sidebar.selectbox(
     "Model", keys, index=keys.index(info["default_model"]),
@@ -126,7 +99,7 @@ with st.sidebar.expander("Thông tin model", expanded=True):
     st.caption(info["metrics_note"])
 st.sidebar.caption(info["timing_note"])
 
-params = {"model": model_key, "clahe": str(use_clahe).lower(), "conf": conf}
+params = {"model": model_key, "clahe": use_clahe, "conf": conf}
 
 # ---------------------------------------------------------------- main
 st.title("Nhận diện biển báo giao thông Việt Nam")
@@ -138,11 +111,14 @@ if mode == "Ảnh":
     if up and st.button("Nhận diện", type="primary"):
         data = up.getvalue()
         img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            st.error("Không đọc được ảnh. Hãy chọn file JPG hoặc PNG.")
+            st.stop()
         if not compare:
-            res, rtt = api_post("/predict", up.name, data, up.type, params)
+            res = backend.predict_frame(img, **params)
             st.subheader(f'{res["model_name"]} · CLAHE: {"bật" if res["clahe"] else "tắt"} · '
                          f'{res["num_detections"]} biển báo')
-            timing_row(res["timing"], rtt)
+            timing_row(res["timing"])
             c1, c2 = st.columns(2)
             c1.image(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), caption="Ảnh gốc", use_container_width=True)
             c2.image(draw(img, res["detections"]), caption="Kết quả", use_container_width=True)
@@ -152,7 +128,7 @@ if mode == "Ảnh":
             rows, results = [], []
             for k in keys:
                 p = {"model": k, "conf": conf}  # mỗi model dùng CLAHE mặc định của nó
-                res, _ = api_post("/predict", up.name, data, up.type, p)
+                res = backend.predict_frame(img, **p)
                 results.append(res)
                 rows.append({"Model": res["model_name"], "CLAHE": res["clahe"],
                              "Số biển": res["num_detections"], "FPS": res["timing"]["fps"],
@@ -166,8 +142,7 @@ if mode == "Ảnh":
 
 elif mode == "Tên biển":
     st.subheader("Tên tiếng Việt của các biển báo")
-    st.caption("Chỉ đổi tên hiển thị, không ảnh hưởng model hay mã lớp. Bấm **Lưu** để ghi vào backend "
-               "(gọi `PUT /class-names-vi`); có hiệu lực ngay cho ảnh, video và live (live cần bật lại). "
+    st.caption("Chỉ đổi tên hiển thị, không ảnh hưởng model hay mã lớp. Bấm **Lưu** để cập nhật ảnh, video và live (live cần bật lại). "
                "Backend tự sao lưu file cũ vào `class_names_vi_backups/`. "
                "Ảnh mẫu cắt từ dataset.")
     if "names_msg" in st.session_state:
@@ -195,18 +170,20 @@ elif mode == "Tên biển":
         elif any(not v for v in changed.values()):
             st.error("Tên không được để trống: " + ", ".join(k for k, v in changed.items() if not v))
         else:
-            r = requests.put(f"{BACKEND_URL}/class-names-vi", json={"names": {k: v.strip() for k, v in new.items()}},
-                             timeout=10)
-            if r.status_code != 200:
-                st.error(f"Lưu thất bại (HTTP {r.status_code}): {r.text}")
+            try:
+                res = backend.update_class_names_vi(new)
+            except (ValueError, OSError) as exc:
+                st.error(f"Lưu thất bại: {exc}")
             else:
-                res = r.json()
                 st.session_state["names_msg"] = (
                     f'Đã lưu {res["updated"]} tên (bản cũ: {res["backup"]}): ' +
                     "; ".join(f'{k}: "{v["cu"]}" → "{v["moi"]}"' for k, v in res["changed"].items()))
                 st.rerun()
 
 elif mode == "Màn hình (live)":
+    if os.name != "nt":
+        st.info("Quét màn hình trực tiếp chỉ khả dụng khi chạy app trên máy Windows.")
+        st.stop()
     st.subheader("Nhận diện biển báo trực tiếp trên màn hình")
     st.markdown(
         "1. Mở video cần xem (YouTube, file video…) trên màn hình.\n"
@@ -215,7 +192,7 @@ elif mode == "Màn hình (live)":
         "3. Khung và tên biển được **vẽ thẳng lên video** (lớp phủ trong suốt, vẫn bấm/điều khiển video "
         "bình thường). Góc trên trái vùng video hiện model và FPS.\n"
         "4. Thoát bằng **Ctrl+Shift+Q** hoặc nút **Dừng** bên dưới.")
-    st.caption("Chỉ chạy trên Windows, trên máy đang chạy Streamlit. Lớp phủ chỉ gửi ảnh tới backend qua HTTP. "
+    st.caption("Chỉ chạy trên Windows, trên máy đang chạy Streamlit. "
                "Mặc định lớp phủ được loại khỏi ảnh chụp màn hình để model không nhận diện nhầm khung do chính nó "
                "vẽ; vì vậy Discord/OBS cũng không thấy lớp phủ, trừ khi bật tuỳ chọn bên dưới. "
                "Nếu đổi kích thước/vị trí cửa sổ video, hãy Dừng rồi Bật lại để chọn vùng mới. "
@@ -234,17 +211,17 @@ elif mode == "Màn hình (live)":
     show_in_capture = st.checkbox(
         "Hiện overlay khi chia sẻ màn hình (Discord/OBS)", disabled=running,
         help="Bật khi cần livestream; trong Discord phải chia sẻ TOÀN MÀN HÌNH, không phải một cửa sổ. "
-             "Vùng overlay trong ảnh chụp được thay bằng điểm ảnh của khung trước trước khi gửi cho model.")
+             "Vùng overlay trong ảnh chụp được thay bằng điểm ảnh của khung trước trước khi đưa vào model.")
     if show_in_capture:
         st.warning("Đang cho overlay hiện trong ảnh chụp màn hình: chia sẻ **toàn màn hình** trên Discord/OBS. "
-                   "Vùng bị khung/nhãn che được thay bằng điểm ảnh của khung trước khi gửi cho model, để model "
+                   "Vùng bị khung/nhãn che được thay bằng điểm ảnh của khung trước khi đưa vào model, để model "
                    "không bị chính overlay che mất biển (trước đây gây chớp liên tục). Với ảnh tĩnh cách này "
                    "giữ nguyên kết quả; với video chuyển động nhanh, phần viền quanh biển có thể là điểm ảnh cũ "
                    "nên kết quả có thể kém hơn một chút so với khi tắt tuỳ chọn này.")
     c1, c2 = st.columns(2)
     if c1.button("Bật nhận diện live", type="primary", disabled=running):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen_live.py")
-        cmd = [sys.executable, script, "--backend", BACKEND_URL, "--model", model_key,
+        cmd = [sys.executable, script, "--local", "--model", model_key,
                "--conf", str(conf), "--clahe", str(use_clahe).lower()]
         if show_in_capture:
             cmd.append("--show-in-capture")
@@ -268,22 +245,28 @@ else:
     stride = c1.number_input("Xử lý 1 frame mỗi N frame", 1, 30, 1)
     max_frames = c2.number_input("Số frame tối đa", 1, 600, 300)
     if up and st.button("Nhận diện video", type="primary"):
-        with st.spinner("Backend đang xử lý video..."):
-            res, rtt = api_post("/predict-video", up.name, up.getvalue(), up.type or "video/mp4",
-                                {**params, "frame_stride": stride, "max_frames": max_frames})
-        # Lưu video tạm phía frontend chỉ để vẽ lại box lên frame (không chạy model).
-        for k in ("video_path", "video_out"):
-            old = st.session_state.get(k)
-            if old and os.path.exists(old):
-                os.remove(old)
         fd, path = tempfile.mkstemp(suffix=os.path.splitext(up.name)[1] or ".mp4")
-        with os.fdopen(fd, "wb") as f:
-            f.write(up.getvalue())
-        fd, out = tempfile.mkstemp(suffix=".webm")
-        os.close(fd)
-        with st.spinner("Đang tạo video kết quả..."):
-            write_annotated_video(path, res["frames"], out, track=use_track)
-        st.session_state.update(video_res=res, video_rtt=rtt, video_path=path, video_out=out)
+        out = None
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(up.getbuffer())
+            with st.spinner("Đang xử lý video..."):
+                res = backend.predict_video(path, **params, frame_stride=stride, max_frames=max_frames)
+            fd, out = tempfile.mkstemp(suffix=".webm")
+            os.close(fd)
+            with st.spinner("Đang tạo video kết quả..."):
+                write_annotated_video(path, res["frames"], out, track=use_track)
+        except (ValueError, RuntimeError, OSError, cv2.error) as exc:
+            for failed in (path, out):
+                if failed:
+                    Path(failed).unlink(missing_ok=True)
+            st.error(f"Xử lý video thất bại: {exc}")
+        else:
+            for k in ("video_path", "video_out"):
+                old = st.session_state.get(k)
+                if old:
+                    Path(old).unlink(missing_ok=True)
+            st.session_state.update(video_res=res, video_path=path, video_out=out)
 
     res = st.session_state.get("video_res")
     if res:

@@ -1,6 +1,6 @@
 """Nhận diện biển báo LIVE, vẽ kết quả THẲNG LÊN MÀN HÌNH (lớp phủ trong suốt) - chỉ Windows.
 
-- Chụp liên tục vùng màn hình đã chọn -> gửi từng khung tới backend qua HTTP (/predict).
+- Chụp liên tục vùng màn hình đã chọn -> nhận diện từng khung trên máy hoặc qua API.
   Client không nạp model.
 - Kết quả (khung + tên biển tiếng Việt + độ tin cậy) được vẽ lên một lớp phủ trong suốt,
   luôn nằm trên cùng, chuột bấm xuyên qua được, đặt đúng vị trí của vùng video.
@@ -19,6 +19,8 @@ Livestream (Discord/OBS): thêm --show-in-capture và chia sẻ TOÀN MÀN HÌNH
 """
 import argparse
 import ctypes
+import sys
+from pathlib import Path
 import threading
 import time
 import tkinter as tk
@@ -62,7 +64,7 @@ def select_region(sct, monitor_idx):
 
 
 class Detector(threading.Thread):
-    """Luồng nền: chụp vùng màn hình -> gọi API -> lưu kết quả mới nhất (toạ độ màn hình)."""
+    """Luồng nền: chụp vùng màn hình -> nhận diện -> lưu kết quả mới nhất (toạ độ màn hình)."""
 
     def __init__(self, region, backend, params, track=True, restore_overlay=False):
         super().__init__(daemon=True)
@@ -73,7 +75,7 @@ class Detector(threading.Thread):
         self.clean = None          # khung gần nhất đã được thay vùng lớp phủ
         self.tracker = Tracker() if track else None  # làm mượt box giữa các khung
         self.lock = threading.Lock()
-        self.result = {"dets": [], "status": "Đang kết nối backend...", "fps": 0.0}
+        self.result = {"dets": [], "status": "Đang khởi tạo nhận diện...", "fps": 0.0}
         self.stop = False
         self.counts = []  # số biển mỗi khung, để in tổng kết khi thoát
 
@@ -96,7 +98,11 @@ class Detector(threading.Thread):
         return frame
 
     def run(self):
-        http = requests.Session()
+        if self.backend is None:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Project_1_Backend"))
+            from backend import predict_frame
+        else:
+            http = requests.Session()
         fps_ema, t_prev, t_log = None, time.perf_counter(), time.perf_counter()
         with getattr(mss, "MSS", mss.mss)() as sct:
             while not self.stop:
@@ -110,12 +116,15 @@ class Detector(threading.Thread):
                 s = min(1.0, MAX_SEND_WIDTH / frame.shape[1])
                 if s < 1:
                     frame = cv2.resize(frame, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-                _, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
                 try:
-                    r = http.post(f"{self.backend}/predict", params=self.params, timeout=10,
-                                  files={"file": ("frame.jpg", jpg.tobytes(), "image/jpeg")})
-                    r.raise_for_status()
-                    res = r.json()
+                    if self.backend is None:
+                        res = predict_frame(frame, **self.params)
+                    else:
+                        _, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                        r = http.post(f"{self.backend}/predict", params=self.params, timeout=10,
+                                      files={"file": ("frame.jpg", jpg.tobytes(), "image/jpeg")})
+                        r.raise_for_status()
+                        res = r.json()
                     raw = res["detections"]
                     shown = self.tracker.update(raw) if self.tracker else raw
                     # đổi toạ độ ảnh gửi đi -> toạ độ trên màn hình
@@ -127,7 +136,7 @@ class Detector(threading.Thread):
                     status = (f'{res["model_name"]} · CLAHE {"bật" if res["clahe"] else "tắt"} · '
                               f'server {res["timing"]["total_ms"]:.0f} ms')
                 except Exception as e:  # backend tắt/lỗi: không vẽ khung, báo lỗi ở góc
-                    dets, raw, status = [], [], f"Lỗi kết nối backend: {type(e).__name__}"
+                    dets, raw, status = [], [], f"Lỗi nhận diện: {type(e).__name__}"
                     time.sleep(0.5)
                 now = time.perf_counter()
                 fps = 1.0 / max(now - t_prev, 1e-6)
@@ -235,6 +244,7 @@ class Overlay:
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--local", action="store_true", help="chạy model trên máy")
     ap.add_argument("--backend", default="http://127.0.0.1:8000")
     ap.add_argument("--model", default=None, help="baseline | exp1 | exp2 | exp2_fliplr0 | exp3")
     ap.add_argument("--conf", type=float, default=0.25)
@@ -253,7 +263,7 @@ def main():
     if args.model:
         params["model"] = args.model
     if args.clahe:
-        params["clahe"] = args.clahe
+        params["clahe"] = args.clahe == "true" if args.local else args.clahe
 
     if args.region:
         l, t, w, h = map(int, args.region.split(","))
@@ -263,7 +273,7 @@ def main():
             region = select_region(sct, args.monitor)
     print(f"Vung chup: {region}", flush=True)
 
-    det = Detector(region, args.backend, params, track=not args.no_track,
+    det = Detector(region, None if args.local else args.backend, params, track=not args.no_track,
                    restore_overlay=args.show_in_capture)
     det.start()
     Overlay(region, det, exclude_from_capture=not args.show_in_capture,
