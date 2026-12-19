@@ -181,10 +181,14 @@ elif mode == "Tên biển":
                 st.rerun()
 
 elif mode == "Màn hình (live)":
-    if os.name != "nt":
-        st.info("Quét màn hình trực tiếp chỉ khả dụng khi chạy app trên máy Windows.")
-        st.stop()
     st.subheader("Nhận diện biển báo trực tiếp trên màn hình")
+    if os.name != "nt" or st.radio(
+        "Cách hiển thị", ["Trong trình duyệt", "Lớp phủ Windows"], horizontal=True,
+    ) == "Trong trình duyệt":
+        from screen_share import show_screen_share
+
+        show_screen_share(params, use_track)
+        st.stop()
     st.markdown(
         "1. Mở video cần xem (YouTube, file video…) trên màn hình.\n"
         "2. Bấm **Bật nhận diện live**: một ảnh chụp màn hình hiện ra, **kéo chuột chọn vùng video** "
