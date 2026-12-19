@@ -1,0 +1,61 @@
+path: E:\4nd\PR_TrafficSigns-Detection\Datasets\Original_TrafficSign_ClusterSplit\Original_TrafficSign_ClusterSplit
+train: train/images
+val: valid/images
+test: test/images
+names:
+  0: DP-135
+  1: P-102
+  2: P-103a
+  3: P-103b
+  4: P-103c
+  5: P-104
+  6: P-106a
+  7: P-106b
+  8: P-107a
+  9: P-112
+  10: P-115
+  11: P-117
+  12: P-123a
+  13: P-123b
+  14: P-124a
+  15: P-124b
+  16: P-124c
+  17: P-127
+  18: P-128
+  19: P-130
+  20: P-131a
+  21: P-137
+  22: P-245a
+  23: R-301c
+  24: R-301d
+  25: R-301e
+  26: R-302a
+  27: R-302b
+  28: R-303
+  29: R-407a
+  30: R-409
+  31: R-425
+  32: R-434
+  33: S-509a
+  34: W-201a
+  35: W-201b
+  36: W-202a
+  37: W-202b
+  38: W-203b
+  39: W-203c
+  40: W-205a
+  41: W-205b
+  42: W-205d
+  43: W-207a
+  44: W-207b
+  45: W-207c
+  46: W-208
+  47: W-209
+  48: W-210
+  49: W-219
+  50: W-224
+  51: W-225
+  52: W-227
+  53: W-233
+  54: W-235
+  55: W-245a

@@ -1,0 +1,5 @@
+run,weights,input,val mAP50,val mAP50-95,test mAP50,test mAP50-95,% mirror (val),macro rare ≥3 frames (val)
+Baseline,Project_1_Backend/weights/baseline.pt,orig,0.8799,0.7584,0.8926,0.7556,1.48,0.7148
+EXP1,Project_1_Backend/weights/exp1_scratch.pt,orig,0.8831,0.759,0.8926,0.7533,1.04,0.7039
+EXP2,Project_1_Backend/weights/exp2_copypaste.pt,orig,0.8774,0.7675,0.8893,0.767,1.04,0.7122
+EXP3,Project_1_Backend/weights/exp3_combined.pt,orig,0.8684,0.7574,0.8866,0.7694,0.74,0.7255

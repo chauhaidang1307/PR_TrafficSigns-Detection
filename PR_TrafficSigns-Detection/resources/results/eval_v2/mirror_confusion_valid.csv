@@ -1,0 +1,5 @@
+run,correct,mirror,other,missed,n_gt,% mirror,% correct
+Baseline,622,10,10,33,675,1.48,92.15
+EXP1,622,7,14,32,675,1.04,92.15
+EXP2,621,7,10,37,675,1.04,92.0
+EXP3,621,5,12,37,675,0.74,92.0

@@ -1,0 +1,14 @@
+ultralytics==8.4.225
+albumentations==2.0.8
+opencv-python>=4.9
+numpy
+pandas
+matplotlib
+pyyaml
+scikit-learn
+hdbscan
+umap-learn
+jupyter
+# Chỉ cần khi chạy lại bước trích đặc trưng DINOv2 (RUN_DINO = True trong 00_Preprocessing_DINOv2.ipynb);
+# mặc định notebook dùng embedding đã lưu sẵn trong resources/results/dinov2.
+# transformers

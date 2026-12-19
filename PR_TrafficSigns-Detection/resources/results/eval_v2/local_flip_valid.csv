@@ -1,0 +1,5 @@
+,fliplr lúc train,cặp đối xứng: n,cặp đối xứng: đổi sang lớp đối xứng,cặp đối xứng: giữ lớp cũ,cặp đối xứng: khác / mất,đối chứng: n,đối chứng: vẫn đúng
+Baseline,0.5,617.0,0.0,100.0,0.0,948.0,99.6
+EXP1,0.5,617.0,0.2,99.2,0.6,942.0,99.3
+EXP2,0.5,617.0,0.2,99.4,0.5,949.0,99.3
+EXP3,0.5,618.0,0.2,99.4,0.5,950.0,99.8

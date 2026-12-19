@@ -1,0 +1,3 @@
+Model,Khóa API,fliplr,Val mAP50,Val mAP50–95,Test mAP50,Test mAP50–95,Đúng lớp,Nhầm đối xứng,Nhầm lớp khác,Bỏ sót,Số biển,Nhầm đối xứng (%),Live loại biển mỗi lượt,P-130 liên tục dài nhất (giây)
+EXP02 cũ,exp2,0.5,0.8774,0.7675,0.8893,0.767,621,7,10,37,675,1.04,6/6,3.30–3.37
+EXP02 Final,exp2_fliplr0,0.0,0.8686,0.7582,0.9011,0.7636,602,13,10,50,675,1.93,6/6,0.47
