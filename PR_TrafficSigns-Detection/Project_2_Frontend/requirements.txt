@@ -1,0 +1,7 @@
+streamlit>=1.40
+requests>=2.31
+opencv-python>=4.9
+numpy
+pandas
+pillow>=10
+mss>=9
